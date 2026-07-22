@@ -1,0 +1,42 @@
+---
+# Playbook: delete_50_vlans.yml
+# Purpose: Delete the 50 VLANs (101-150) previously created on SW1, SW2, SW3, SW4
+# Requires: ansible-galaxy collection install cisco.ios
+# Inventory: inventory_50vlans.ini (SW1 192.168.100.3, SW2 .26, SW3 .27, SW4 .25)
+
+- name: Delete 50 VLANs from all switches
+  hosts: cml_switches
+  gather_facts: no
+
+  vars:
+    vlan_start: 101
+    vlan_count: 50
+
+  tasks:
+    - name: Build list of "no vlan <id>" commands for 101-150
+      ansible.builtin.set_fact:
+        no_vlan_commands: "{{ no_vlan_commands | default([]) + ['no vlan ' ~ item] }}"
+      loop: "{{ range(vlan_start, vlan_start + vlan_count) | list }}"
+
+    - name: Remove the 50 VLANs via direct config commands
+      cisco.ios.ios_config:
+        lines: "{{ no_vlan_commands }}"
+      register: vlan_delete_result
+
+    - name: Show what changed
+      ansible.builtin.debug:
+        var: vlan_delete_result
+
+    - name: Verify VLANs 101-150 are gone
+      cisco.ios.ios_command:
+        commands:
+          - show vlan brief
+      register: vlan_check
+
+    - name: Show post-delete VLAN table
+      ansible.builtin.debug:
+        var: vlan_check.stdout_lines
+
+    - name: Save running config to startup config
+      cisco.ios.ios_config:
+        save_when: modified

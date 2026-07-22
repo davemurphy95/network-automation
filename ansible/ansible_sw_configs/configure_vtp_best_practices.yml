@@ -1,0 +1,58 @@
+---
+# Playbook: configure_vtp_best_practices.yml
+# Purpose: Apply a safe, production-defensible VTP baseline to SW1-SW4
+# Requires: ansible-galaxy collection install cisco.ios
+# Inventory: inventory_50vlans.ini (SW1 192.168.100.3, SW2 .26, SW3 .27, SW4 .25)
+#
+# Policy (see chat writeup for rationale):
+#   - VTP mode TRANSPARENT on every switch. This is the actual safety
+#     control: a transparent switch never overwrites its local VLAN
+#     database because of another switch's VTP revision number, which
+#     is the classic VTP outage/incident.
+#   - VTP version 3, explicit domain name, and a hidden (MD5) password
+#     are still configured so that IF VTP is ever re-enabled on a port
+#     or a rogue device advertises VTP, it will be rejected/ignored
+#     rather than silently trusted.
+#   - VLANs continue to be managed the way they already are in this
+#     lab: directly via Ansible (see create_50_vlans.yml), not VTP.
+#
+# There is no cisco.ios resource module for VTP, so this uses raw
+# config lines via ios_config, which is the correct/only supported
+# approach for VTP on this platform.
+
+- name: Apply VTP best-practice baseline to all switches
+  hosts: cml_switches
+  gather_facts: no
+
+  vars:
+    vtp_domain: AUTOCOR-LAB
+    vtp_password: "VtpSecure1!"   # CHANGE for real production use
+
+  tasks:
+    - name: Configure VTP domain, version, password, and transparent mode
+      cisco.ios.ios_config:
+        lines:
+          - vtp domain {{ vtp_domain }}
+          - vtp version 3
+          - vtp password {{ vtp_password }} hidden
+          - vtp mode transparent
+      register: vtp_result
+
+    - name: Show what changed
+      ansible.builtin.debug:
+        var: vtp_result
+
+    - name: Save running config to startup config
+      cisco.ios.ios_config:
+        save_when: modified
+
+    - name: Verify VTP status
+      cisco.ios.ios_command:
+        commands:
+          - show vtp status
+          - show vtp password
+      register: vtp_check
+
+    - name: Show VTP verification output
+      ansible.builtin.debug:
+        var: vtp_check.stdout_lines
